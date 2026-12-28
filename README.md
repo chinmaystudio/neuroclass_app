@@ -20,7 +20,7 @@ flutter build apk --debug
 
 Use a disposable account in a staging environment for device-level integration tests. The production default endpoints are the existing public NeuroClass endpoints. Optional build-time settings can select a separately authorized staging deployment: `NEUROCLASS_SUPABASE_URL`, `NEUROCLASS_SUPABASE_PUBLISHABLE_KEY`, and `NEUROCLASS_API_URL`. Never supply a service role key.
 
-Google mobile OAuth uses the external system browser and PKCE with the exact callback `neuroclass://auth/callback`. Only enable using `--dart-define=NEUROCLASS_GOOGLE_REDIRECT_URL=neuroclass://auth/callback` after the exact redirect is approved and saved in the same Supabase project's Auth URL allowlist. This is distinct from the web callback. Email sign-in remains available. The app does not fake a Google sign-in if this configuration is missing.
+Google mobile OAuth uses the external system browser and PKCE. The production Supabase Auth allowlist now includes the owner-approved exact callback `neuroclass://auth/callback`, separately from the website callback. Enable it on production-target builds with `--dart-define=NEUROCLASS_GOOGLE_REDIRECT_URL=neuroclass://auth/callback`. Only use this flag for a Supabase project whose exact redirect is verified. Email sign-in remains available; a build without the flag disables Google sign-in rather than faking success. Real-device sign-in still needs validation.
 
 ## Native versus web
 
