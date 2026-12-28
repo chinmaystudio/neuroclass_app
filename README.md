@@ -1,51 +1,46 @@
-# NeuroClass Mobile
+# NeuroClass Mobile (Flutter)
 
-The mobile app for NeuroClass — same account, same Supabase database, and
-the same interface as the NeuroClass web app
-(`chinmaystudio/neuroclass`).
+Flutter replacement for the former Expo/React Native client. The legacy source is preserved in the repository branch `backup/legacy-expo-2026-12-28`. This branch keeps Git history (no force-push or destructive database reset).
 
-- **Shared database:** Supabase project `hdjtgyvdlxwntfriqhff`
-  (`https://hdjtgyvdlxwntfriqhff.supabase.co`, publishable key only, RLS
-  protects the data) plus the production web API at
-  `https://neuroclass-swart.vercel.app` (`/api/v1`), authenticated with the
-  user's Supabase session — identical to the web frontend.
-- **Same interface:** the theme in `theme.config.js` uses the exact web
-  design tokens (`--nc-*` from the web's `frontend/index.css`).
-- **Features:** role-aware Home / Classes / Attendance / Progress / Profile,
-  classroom create & join-by-code, assessments with a native test runner,
-  assignments (list, detail, draft + submit, teacher roster), PIN & Face ID
-  attendance, materials and AI learning help, results and performance.
+## One account, one database
 
-See `ANALYSIS.md` for the complete analysis of the web repo and the
-Supabase project, and how this app maps to them.
+The mobile client uses the same Supabase Auth, database, Row Level Security, classrooms, exams, attendance and Vercel API as the website. It uses only the publishable client key and the signed-in user's session. The server remains authoritative for roles, grading, access, attendance and submitted records. No separate mobile database, administrative key, AI secret, or Google secret is stored in the app.
 
-## Run
+## Local development
 
-```bash
-pnpm install
-npx expo start
+Install the Flutter stable SDK, Android Studio/Android SDK for Android, and Xcode on macOS for iOS. Use Flutter 3.50.4 (Dart 3.14.4) for this build. From the project directory:
+
+```sh
+flutter pub get
+flutter analyze
+flutter test
+flutter run
+flutter build apk --debug
 ```
 
-Sign in with your NeuroClass web account — your classrooms, tests,
-attendance, materials, and assignments are already there.
+Use a disposable account in a staging environment for device-level integration tests. The production default endpoints are the existing public NeuroClass endpoints. Optional build-time settings can select a separately authorized staging deployment: `NEUROCLASS_SUPABASE_URL`, `NEUROCLASS_SUPABASE_PUBLISHABLE_KEY`, and `NEUROCLASS_API_URL`. Never supply a service role key.
 
-## Install on your phone (Android APK)
+Google mobile OAuth uses the external system browser and PKCE with the exact callback `neuroclass://auth/callback`. Only enable using `--dart-define=NEUROCLASS_GOOGLE_REDIRECT_URL=neuroclass://auth/callback` after the exact redirect is approved and saved in the same Supabase project's Auth URL allowlist. This is distinct from the web callback. Email sign-in remains available. The app does not fake a Google sign-in if this configuration is missing.
 
-Build a standalone APK with EAS (free Expo account) and install it directly:
+## Native versus web
 
-```bash
-npm install -g eas-cli
-eas login
-pnpm install
-eas build -p android --profile preview
-```
+The app reimplements the main classroom workflows in native Flutter widgets with the web's brand mark, Inter typography, light/dark tokens, teacher/student roles, and layouts adapted to mobile. The native UI uses the same server endpoints and RLS-limited reads. It never claims unconfirmed writes succeeded.
 
-The first build asks to create/link an EAS project for the app — accept.
-When the cloud build finishes, EAS shows a download link and QR code: open
-it on your phone, download the APK, and install it (allow "install from
-browser" when Android asks). The `preview` profile in `eas.json` is what
-produces the installable APK; `production` produces an app bundle for the
-Play Store.
+- Account sign-in, onboarding role, profile preferences and classroom create/join.
+- Role-aware dashboard, classroom roster and scoped navigation.
+- Assessments: teacher test management and question editor, AI generation, server-controlled native attempts where supported, code runner, results/review.
+- Learning materials, file upload/download, classroom-grounded AI tutor, assignment editing, submission and grading.
+- Attendance, session lifecycle, PIN/location/face verification and registration using existing backend workflows.
+- Some browser-specific security controls, advanced IDE features, camera monitoring, integrations, and unsupported exam configurations are explicitly labelled web-only; open the official NeuroClass website rather than silently weakening the exam policy.
 
-For quick testing without a build, run `npx expo start` and open the app
-in Expo Go (same Wi-Fi, scan the QR code).
+No app can promise to prevent all copying, share auth sessions with arbitrary third-party browsers, or guarantee zero data loss during network failure. The UI identifies cloud-confirmed state and protects pending edits where possible. Server credentials, sandbox execution capacity, and the production web/API's safe rollout remain shared operational prerequisites. Test results using mocked or synthetic data do not certify production capacity or imply actual student records were changed.
+
+## Policy
+
+Website terms: https://neuroclass.pages.dev/terms
+Privacy: https://neuroclass.pages.dev/privacy
+Help: https://neuroclass.pages.dev/help
+
+Inter is distributed under the SIL Open Font License bundled in `assets/fonts/OFL.txt`. The app's existing brand assets come from the NeuroClass web repository.
+
+The Android debug build is for local testing only. A store-release update needs the existing authorized signing identity and a verified build number; do not replace that key or publish unsigned artifacts. iOS builds must be verified on macOS.
