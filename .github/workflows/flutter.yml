@@ -24,3 +24,31 @@ jobs:
         with:
           name: neuroclass-android-test
           path: build/app/outputs/flutter-apk/app-debug.apk
+      # Release transport artifact only: no keystore, signing secrets, GitHub Release or store publication.
+      - name: Compile unsigned universal Android release with approved mobile OAuth
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: flutter build apk --release --no-pub --dart-define=NEUROCLASS_GOOGLE_REDIRECT_URL=neuroclass://auth/callback
+      - name: Check release identity and unsigned status
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          test -s "$apk"
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          "$bt/aapt" dump badging "$apk" > "$RUNNER_TEMP/release.badging"
+          grep -F "package: name='com.app.neuroclassmobile' versionCode='20' versionName='2.0.0'" "$RUNNER_TEMP/release.badging"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/release.badging"; then echo "Refusing debuggable APK"; exit 1; fi
+          grep '^native-code:' "$RUNNER_TEMP/release.badging" | grep -F "'arm64-v8a'" | grep -F "'armeabi-v7a'" | grep -F "'x86_64'"
+          unzip -tq "$apk"
+          if "$bt/apksigner" verify "$apk" > "$RUNNER_TEMP/release-sig-status" 2>&1; then echo "CI release must be unsigned"; exit 1; fi
+          sha256sum "$apk"
+      - name: Retain unsigned APK for owner-controlled signing
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: neuroclass-android-release-unsigned-${{ github.sha }}
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
