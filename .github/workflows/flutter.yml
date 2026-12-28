@@ -37,7 +37,7 @@ jobs:
           test -s "$apk"
           bt="$ANDROID_HOME/build-tools/36.0.0"
           "$bt/aapt" dump badging "$apk" > "$RUNNER_TEMP/release.badging"
-          grep -F "package: name='com.app.neuroclassmobile' versionCode='21' versionName='2.0.1'" "$RUNNER_TEMP/release.badging"
+          grep -F "package: name='com.app.neuroclassmobile' versionCode='22' versionName='2.0.2'" "$RUNNER_TEMP/release.badging"
           if grep -q '^application-debuggable' "$RUNNER_TEMP/release.badging"; then echo "Refusing debuggable APK"; exit 1; fi
           grep '^native-code:' "$RUNNER_TEMP/release.badging" | grep -F "'arm64-v8a'" | grep -F "'armeabi-v7a'" | grep -F "'x86_64'"
           unzip -tq "$apk"

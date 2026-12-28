@@ -19,10 +19,12 @@ class AssignmentDetail extends StatefulWidget {
     required this.service,
     required this.id,
     required this.isTeacher,
+    this.draftStore,
   });
   final LearningApi service;
   final String id;
   final bool isTeacher;
+  final DraftStore? draftStore;
   @override
   State<AssignmentDetail> createState() => _Detail();
 }
@@ -32,7 +34,9 @@ class _Detail extends State<AssignmentDetail> with WidgetsBindingObserver {
   final text = TextEditingController(),
       code = TextEditingController(),
       draft = DraftQueue();
-  Timer? journalTimer;
+  Json? _journalPending;
+  Future<void>? _journalWriting;
+  bool journalWarning = false, discardOnExit = false, confirmingLeave = false;
   DraftJournal? journal;
   Json? recovery;
   Timer? timer;
@@ -60,13 +64,16 @@ class _Detail extends State<AssignmentDetail> with WidgetsBindingObserver {
       try {
         final uid = s.api.workspaceUserId;
         if (uid != null) {
-          journal = DraftJournal(
-            'nc:assignment-draft:v1:$uid:${s.classroomId}:${widget.id}',
-          );
+          final key =
+              'nc:assignment-draft:v1:$uid:${s.classroomId}:${widget.id}';
+          journal = widget.draftStore == null
+              ? DraftJournal(key)
+              : DraftJournal(key, storage: widget.draftStore!);
         }
       } catch (_) {
         /* No private storage without a signed-in identity. */
       }
+      journalWarning = journal == null;
     }
     _load();
   }
@@ -75,7 +82,14 @@ class _Detail extends State<AssignmentDetail> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     timer?.cancel();
-    journalTimer?.cancel();
+    _journalPending = null;
+    // A role change/account switch can force disposal during a slow write.
+    // Capture the latest in-memory edit under the already-bound account key.
+    // Never recreate a copy that the user explicitly discarded.
+    if (draft.dirty && !discardOnExit && journal != null) {
+      final latest = snapshot();
+      unawaited(journal!.write(latest).catchError((Object _) {}));
+    }
     pageScroll.dispose();
     text.dispose();
     code.dispose();
@@ -84,16 +98,27 @@ class _Detail extends State<AssignmentDetail> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused && draft.dirty && !busy) {
-      unawaited(_saveQuiet());
+    if (state == AppLifecycleState.paused && draft.dirty) {
+      // Local recovery is still valuable if an unrelated cloud action is busy.
+      unawaited(_stash());
+      if (!busy) unawaited(_saveQuiet());
     }
   }
 
   Future<void> _load() async {
+    if (draft.dirty) {
+      await _stash();
+      if (mounted) {
+        setState(
+          () => error = 'Save your edits before refreshing this assignment.',
+        );
+      }
+      return;
+    }
     try {
       final detail = await s.detail(widget.id);
       final mine = widget.isTeacher ? null : await s.mySubmission(widget.id);
-      if (!mounted) return;
+      if (!mounted || draft.dirty) return;
       setState(() {
         a = detail;
         sub = mine;
@@ -118,10 +143,10 @@ class _Detail extends State<AssignmentDetail> with WidgetsBindingObserver {
               jsonEncode(pending) != jsonEncode(snapshot())) {
             setState(() => recovery = pending);
           } else if (pending != null) {
-            await journal!.clear();
+            await journal!.clearIfMatches(pending);
           }
         } catch (_) {
-          /* Recovery is best effort; cloud saves still work. */
+          if (mounted) setState(() => journalWarning = true);
         }
       }
     } catch (e) {
@@ -139,35 +164,57 @@ class _Detail extends State<AssignmentDetail> with WidgetsBindingObserver {
     if (!editable || busy) return;
     draft.changed();
     setState(() => draftState = 'Not yet saved');
-    journalTimer?.cancel();
-    journalTimer = Timer(const Duration(milliseconds: 180), _stash);
+    // Start on the first edit; coalesce only while secure storage is busy.
+    unawaited(_stash());
     timer?.cancel();
     timer = Timer(const Duration(milliseconds: 900), _saveQuiet);
   }
 
-  Future<void> _stash() async {
-    if (journal != null && draft.dirty) {
+  Future<void> _stash() {
+    if (journal == null || !draft.dirty || discardOnExit) {
+      return Future<void>.value();
+    }
+    _journalPending = snapshot();
+    return _ensureJournalDrain();
+  }
+
+  Future<void> _ensureJournalDrain() {
+    return _journalWriting ??= _drainJournal().whenComplete(() async {
+      _journalWriting = null;
+      // An edit can arrive between the drain's final check and completion.
+      if (_journalPending != null) await _ensureJournalDrain();
+    });
+  }
+
+  Future<void> _drainJournal() async {
+    while (_journalPending != null) {
+      final next = _journalPending!;
+      _journalPending = null;
       try {
-        await journal!.write(snapshot());
+        await journal!.write(next);
+        if (mounted && journalWarning) setState(() => journalWarning = false);
       } catch (_) {
-        /* Preserve the in-memory draft and retry cloud save. */
+        if (mounted) setState(() => journalWarning = true);
       }
     }
   }
 
   Future<void> _save() async {
     timer?.cancel();
-    journalTimer?.cancel();
     if (!draft.dirty) return;
     if (mounted) setState(() => draftState = 'Saving…');
     try {
       await _stash();
-      await draft.flush(snapshot(), (v) => s.saveDraft(widget.id, v));
+      if (!mounted) {
+        return;
+      } // A disposed screen must not start a new cloud write.
+      final sent = snapshot();
+      await draft.flush(sent, (v) => s.saveDraft(widget.id, v));
       if (!draft.dirty) {
         try {
-          await journal?.clear();
+          await journal?.clearIfMatches(sent);
         } catch (_) {
-          /* Matching recovered text is ignored on next open. */
+          if (mounted) setState(() => journalWarning = true);
         }
       }
       if (mounted) {
@@ -207,7 +254,9 @@ class _Detail extends State<AssignmentDetail> with WidgetsBindingObserver {
   }
 
   Future<void> _leave() async {
-    if (busy || allowLeave || !draft.dirty) return;
+    if (busy || allowLeave || confirmingLeave || !draft.dirty) return;
+    confirmingLeave = true;
+    timer?.cancel();
     final choice = await showDialog<String>(
       context: context,
       builder: (c) => AlertDialog(
@@ -231,13 +280,32 @@ class _Detail extends State<AssignmentDetail> with WidgetsBindingObserver {
         ],
       ),
     );
-    if (!mounted || choice == null || choice == 'stay') return;
+    confirmingLeave = false;
+    if (!mounted) return;
+    if (choice == null || choice == 'stay') {
+      if (draft.dirty) {
+        timer = Timer(const Duration(milliseconds: 900), _saveQuiet);
+      }
+      return;
+    }
     if (choice == 'discard') {
       timer?.cancel();
-      journalTimer?.cancel();
+      _journalPending = null;
+      discardOnExit = true;
       try {
-        await journal?.clear();
-      } catch (_) {}
+        // Do not delete a more recent draft written from a different view.
+        await journal?.discardOwned();
+      } catch (_) {
+        discardOnExit = false;
+        if (mounted) {
+          setState(() {
+            journalWarning = true;
+            error =
+                'Could not discard the encrypted copy. Retry or save first.';
+          });
+        }
+        return;
+      }
       if (!mounted) return;
       setState(() => allowLeave = true);
       Navigator.pop(context);
@@ -254,6 +322,7 @@ class _Detail extends State<AssignmentDetail> with WidgetsBindingObserver {
 
   Future<void> _file(bool teacher) async {
     if (!teacher) await _save();
+    if (!mounted) return;
     final exts = teacher
         ? [
             'pdf',
@@ -342,6 +411,7 @@ class _Detail extends State<AssignmentDetail> with WidgetsBindingObserver {
 
   Future<void> _submitConfirmed() async {
     await _save();
+    if (!mounted) return;
     if (draft.dirty) {
       throw const FormatException(
         'Your draft is still changing. Please retry.',
@@ -455,7 +525,7 @@ class _Detail extends State<AssignmentDetail> with WidgetsBindingObserver {
                           )) {
                             return;
                           }
-                          await journal?.clear();
+                          await journal?.clearIfMatches(saved);
                           if (mounted) setState(() => recovery = null);
                         }),
                   child: const Text('Keep cloud version'),
@@ -502,6 +572,7 @@ class _Detail extends State<AssignmentDetail> with WidgetsBindingObserver {
                       return;
                     }
                     await _save();
+                    if (!mounted) return;
                     final d = objectOf(
                       await s.api.delete(
                         path.substring(0, path.length - '/download'.length),
@@ -722,6 +793,10 @@ class _Detail extends State<AssignmentDetail> with WidgetsBindingObserver {
                     ),
                   if (editable && recovery == null) ...[
                     const SizedBox(height: 8),
+                    if (journalWarning)
+                      const Text(
+                        'Encrypted device recovery is unavailable. Keep this screen open until your cloud save is confirmed.',
+                      ),
                     if (draftState.isNotEmpty)
                       Text(
                         draftState,

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -28,35 +29,77 @@ class DraftJournal {
   DraftJournal(this.key, {this.storage = const _SecureDraftStore()});
   final String key;
   final DraftStore storage;
-  Future<void> _tail = Future.value();
-  Future<Json?> read() async {
-    await _tail;
+  final String _writer = List.generate(
+    16,
+    (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+  // Shared only while work is pending. A newly opened screen for the same
+  // account/class/assignment waits for the previous widget's final write.
+  static final _tails = <(DraftStore, String), Future<void>>{};
+
+  Future<T> _serial<T>(Future<T> Function() action) {
+    final scope = (storage, key);
+    final previous = _tails[scope] ?? Future<void>.value();
+    final next = previous.then((_) => action());
+    final tail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    _tails[scope] = tail;
+    tail.then((_) {
+      if (identical(_tails[scope], tail)) _tails.remove(scope);
+    });
+    return next;
+  }
+
+  Future<Json?> read() => _serial(() async {
     final raw = await storage.read(key);
     if (raw == null) return null;
     final item = objectOf(jsonDecode(raw));
     final timestamp = DateTime.tryParse(labelOf(item['updated']));
     if (timestamp == null ||
         DateTime.now().difference(timestamp.toLocal()).inDays >= 7) {
-      await clear();
+      // Already holding the per-key queue; don't enqueue a nested operation.
+      await storage.delete(key);
       return null;
     }
+    if (item['patch'] is! Map) {
+      throw const FormatException('Invalid encrypted draft.');
+    }
     return objectOf(item['patch']);
+  });
+
+  Future<void> write(Json patch) {
+    // Capture immutable bytes now, not after a delayed prior write.
+    final encoded = jsonEncode({
+      'updated': DateTime.now().toUtc().toIso8601String(),
+      'patch': patch,
+      'writer': _writer,
+    });
+    return _serial(() => storage.write(key, encoded));
   }
 
-  Future<void> _queue(Future<void> Function() action) {
-    final next = _tail.then((_) => action());
-    _tail = next.catchError((Object _) {});
-    return next;
-  }
+  Future<void> clear() => _serial(() => storage.delete(key));
 
-  Future<void> write(Json patch) => _queue(
-    () => storage.write(
-      key,
-      jsonEncode({
-        'updated': DateTime.now().toUtc().toIso8601String(),
-        'patch': patch,
-      }),
-    ),
-  );
-  Future<void> clear() => _queue(() => storage.delete(key));
+  /// Discard this view's queued journal writes only. A newer view sharing the
+  /// account/class/assignment may already have stored a different draft.
+  Future<void> discardOwned() => _serial(() async {
+    final raw = await storage.read(key);
+    if (raw == null) return;
+    if (objectOf(jsonDecode(raw))['writer'] == _writer) {
+      await storage.delete(key);
+    }
+  });
+
+  /// A slow acknowledgement / older screen may clear only the exact draft it
+  /// saved or the user explicitly discarded, never a newer screen's write.
+  Future<void> clearIfMatches(Json patch) {
+    final expected = jsonEncode(patch);
+    return _serial(() async {
+      final raw = await storage.read(key);
+      if (raw == null) return;
+      final item = objectOf(jsonDecode(raw));
+      if (item['patch'] is Map &&
+          jsonEncode(objectOf(item['patch'])) == expected) {
+        await storage.delete(key);
+      }
+    });
+  }
 }

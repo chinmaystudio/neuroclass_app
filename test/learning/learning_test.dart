@@ -10,6 +10,8 @@ import 'package:neuroclassmobile/features/learning/assignment_detail.dart';
 import 'package:neuroclassmobile/features/learning/assignments_screen.dart';
 
 class FakeApi implements NeuroApi {
+  @override
+  String? get workspaceUserId => null;
   final calls = <String>[];
   final patches = <Object?>[];
   bool rejectSave = false, maskReceipt = false;
@@ -106,6 +108,21 @@ class FakeApi implements NeuroApi {
 }
 
 void main() {
+  test('reset while an old write is in flight cannot acknowledge the new editor generation', () async {
+    final queue = DraftQueue();
+    final gate = Completer<void>();
+    queue.changed();
+    final old = queue.flush({'text': 'old'}, (_) => gate.future);
+    await Future<void>.delayed(Duration.zero);
+    queue.reset();
+    queue.changed();
+    gate.complete();
+    await old;
+    expect(queue.dirty, isTrue);
+    await queue.flush({'text': 'new'}, (_) async {});
+    expect(queue.dirty, isFalse);
+  });
+
   test(
     'a failed or older acknowledgement cannot erase a newer assignment edit',
     () async {
@@ -204,6 +221,8 @@ void main() {
           scrollable: find.byType(Scrollable).first,
           maxScrolls: 30,
         );
+        await t.ensureVisible(open);
+        await t.pump();
         await t.tap(open);
         await t.pumpAndSettle();
         expect(find.byType(AlertDialog), findsOneWidget);
