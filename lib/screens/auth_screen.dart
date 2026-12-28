@@ -163,6 +163,7 @@ class _AuthScreenState extends State<AuthScreen> {
   String? _notice;
 
   AuthController get auth => widget.auth;
+  bool get blocked => auth.busy || auth.googlePending;
 
   @override
   void dispose() {
@@ -292,14 +293,14 @@ class _AuthScreenState extends State<AuthScreen> {
                         ),
                       ],
                       selected: {_role},
-                      onSelectionChanged: auth.busy
+                      onSelectionChanged: blocked
                           ? null
                           : (v) => setState(() => _role = v.first),
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _name,
-                      enabled: !auth.busy,
+                      enabled: !blocked,
                       decoration: const InputDecoration(
                         labelText: 'Full name',
                         prefixIcon: Icon(Icons.person_outline),
@@ -313,7 +314,7 @@ class _AuthScreenState extends State<AuthScreen> {
                   ],
                   TextFormField(
                     controller: _email,
-                    enabled: !auth.busy,
+                    enabled: !blocked,
                     keyboardType: TextInputType.emailAddress,
                     autofillHints: const [AutofillHints.email],
                     decoration: const InputDecoration(
@@ -327,7 +328,7 @@ class _AuthScreenState extends State<AuthScreen> {
                   const SizedBox(height: 16),
                   TextFormField(
                     controller: _password,
-                    enabled: !auth.busy,
+                    enabled: !blocked,
                     obscureText: _hiddenPassword,
                     autofillHints: [
                       _signup
@@ -356,7 +357,7 @@ class _AuthScreenState extends State<AuthScreen> {
                               ? 'Use at least 8 characters'
                               : null),
                     onFieldSubmitted: (_) {
-                      if (!auth.busy && (!_signup || _consent)) _submit();
+                      if (!blocked && (!_signup || _consent)) _submit();
                     },
                   ),
                   if (_signup) ...[
@@ -366,22 +367,35 @@ class _AuthScreenState extends State<AuthScreen> {
                       onChanged: (v) => setState(() => _consent = v),
                     ),
                   ],
-                  if (_error != null || auth.error != null) ...[
+                  if (_error != null ||
+                      auth.error != null ||
+                      auth.googleError != null) ...[
                     const SizedBox(height: 12),
-                    _Notice(_error ?? auth.error!, error: true),
+                    _Notice(
+                      _error ?? auth.error ?? auth.googleError!,
+                      error: true,
+                    ),
                   ],
-                  if (_notice != null || auth.notice != null) ...[
+                  if (auth.googlePending ||
+                      _notice != null ||
+                      auth.notice != null) ...[
                     const SizedBox(height: 12),
-                    _Notice(_notice ?? auth.notice!),
+                    _Notice(
+                      auth.googlePending
+                          ? (auth.googleCanCancel
+                                ? 'Finish Google sign-in in the browser, then return here, or cancel below.'
+                                : 'Checking the secure browser sign-in. Please wait or close and restart the app if recovery cannot complete.')
+                          : _notice ?? auth.notice!,
+                    ),
                   ],
                   const SizedBox(height: 18),
                   FilledButton(
-                    onPressed: auth.busy || (_signup && !_consent)
+                    onPressed: blocked || (_signup && !_consent)
                         ? null
                         : _submit,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: auth.busy
+                      child: blocked
                           ? const SizedBox.square(
                               dimension: 21,
                               child: CircularProgressIndicator(strokeWidth: 2),
@@ -389,10 +403,25 @@ class _AuthScreenState extends State<AuthScreen> {
                           : Text(_signup ? 'Create account' : 'Sign in'),
                     ),
                   ),
+                  if (auth.googleCanCancel) ...[
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: auth.busy
+                          ? null
+                          : () async {
+                              setState(() {
+                                _error = null;
+                                _notice = null;
+                              });
+                              await auth.cancelGoogle();
+                            },
+                      child: const Text('Cancel Google sign-in'),
+                    ),
+                  ],
                   if (auth.googleEnabled) ...[
                     const SizedBox(height: 8),
                     OutlinedButton.icon(
-                      onPressed: auth.busy || (_signup && !_consent)
+                      onPressed: blocked || (_signup && !_consent)
                           ? null
                           : _google,
                       icon: const Icon(Icons.account_circle_outlined),
@@ -407,7 +436,7 @@ class _AuthScreenState extends State<AuthScreen> {
                   ],
                   const SizedBox(height: 10),
                   TextButton(
-                    onPressed: auth.busy ? null : _toggle,
+                    onPressed: blocked ? null : _toggle,
                     child: Text(
                       _signup
                           ? 'Already have an account? Sign in'

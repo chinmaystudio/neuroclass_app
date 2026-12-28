@@ -33,34 +33,85 @@ class ApiException implements Exception {
 typedef AccessSession = ({String userId, String token});
 typedef SessionReader = Future<AccessSession> Function(bool refresh);
 
+class _SessionRefresh {
+  Future<AuthResponse>? flight;
+  String? uid;
+}
+
 class NeuroApi {
   NeuroApi(
-    this.client, {
+    SupabaseClient client, {
     String? baseUrl,
     http.Client? transport,
     this.timeout = const Duration(seconds: 20),
-  }) : _origin = _productionOrigin(baseUrl),
+  }) : _client = client,
+       _origin = _productionOrigin(baseUrl),
        _transport = transport ?? http.Client(),
        _ownsClient = transport == null,
-       _testSession = null;
+       _testSession = null,
+       _expectedUid = null,
+       _refresh = _SessionRefresh();
   @visibleForTesting
   NeuroApi.withAccess(
-    this.client, {
+    SupabaseClient client, {
     required SessionReader session,
     required this._transport,
     required String baseUrl,
     this.timeout = const Duration(seconds: 2),
-  }) : _origin = _safeOrigin(baseUrl),
+  }) : _client = client,
+       _origin = _safeOrigin(baseUrl),
        _ownsClient = false,
-       _testSession = session;
+       _testSession = session,
+       _expectedUid = null,
+       _refresh = _SessionRefresh();
 
-  final SupabaseClient client;
+  NeuroApi._forUser(NeuroApi parent, this._expectedUid)
+    : _client = parent._client,
+      _origin = parent._origin,
+      _transport = parent._transport,
+      _ownsClient = false,
+      timeout = parent.timeout,
+      _testSession = parent._testSession,
+      _refresh = parent._refresh;
+
+  /// Freeze the identity for this workspace and its delayed callbacks. An
+  /// older screen must not send its draft using a newly signed-in account.
+  NeuroApi forUser(String uid) {
+    if (uid.isEmpty || (_expectedUid != null && _expectedUid != uid)) {
+      throw const ApiException(
+        401,
+        'Your account changed. Reopen this screen.',
+        'session_changed',
+      );
+    }
+    return NeuroApi._forUser(this, uid);
+  }
+
+  final SupabaseClient _client;
+
+  /// A direct RLS read (legacy screens) must use the same workspace identity
+  /// as the authenticated API. Before obtaining the SDK, reject stale screens.
+  SupabaseClient get client {
+    if (_expectedUid != null && _client.auth.currentUser?.id != _expectedUid) {
+      throw const ApiException(
+        401,
+        'Your account changed. Reopen this screen.',
+        'session_changed',
+      );
+    }
+    return _client;
+  }
+
+  /// Local encrypted drafts belong to the originally bound workspace, never
+  /// to a different user that subsequently signs in.
+  String? get workspaceUserId => _expectedUid ?? _client.auth.currentUser?.id;
   final Uri _origin;
   final http.Client _transport;
   final bool _ownsClient;
   final Duration timeout;
   final SessionReader? _testSession;
-  Future<AuthResponse>? _refresh;
+  final _SessionRefresh _refresh;
+  final String? _expectedUid;
 
   static Uri _productionOrigin(String? override) {
     final configured = _safeOrigin(neuroApiBaseUrl);
@@ -118,20 +169,33 @@ class NeuroApi {
   }
 
   Future<AccessSession> _session(bool force) async {
-    if (_testSession != null) return _testSession(force);
-    var s = client.auth.currentSession;
+    if (_testSession != null) {
+      final session = await _testSession(force);
+      _verifyIdentity(session.userId);
+      return session;
+    }
+    var s = _client.auth.currentSession;
     if (s == null) {
       throw const ApiException(401, 'Sign in to use NeuroClass.', 'signed_out');
     }
     final uid = s.user.id;
+    _verifyIdentity(uid);
     if (force || s.isExpired) {
       try {
-        final flight = _refresh ??= client.auth.refreshSession();
-        try {
-          s = (await flight.timeout(timeout)).session;
-        } finally {
-          if (identical(_refresh, flight)) _refresh = null;
+        // A timeout only releases this waiter, not the SDK's refresh flight.
+        // Keep it single-flight until it actually settles and reject a
+        // different-account request while that refresh is still in progress.
+        if (_refresh.flight != null && _refresh.uid != uid) {
+          throw const ApiException(
+            401,
+            'Your account changed. Reopen this screen.',
+            'session_changed',
+          );
         }
+        final flight = _refresh.flight ?? _startRefresh(uid);
+        s = (await flight.timeout(timeout)).session;
+      } on ApiException {
+        rethrow;
       } on TimeoutException {
         throw const ApiException(
           0,
@@ -154,7 +218,7 @@ class NeuroApi {
     }
     if (s == null ||
         s.user.id != uid ||
-        client.auth.currentSession?.user.id != uid) {
+        _client.auth.currentSession?.user.id != uid) {
       throw const ApiException(
         401,
         'Your account changed. Reopen this screen.',
@@ -162,6 +226,38 @@ class NeuroApi {
       );
     }
     return (userId: uid, token: s.accessToken);
+  }
+
+  void _verifyIdentity(String uid) {
+    if (_expectedUid != null && _expectedUid != uid) {
+      throw const ApiException(
+        401,
+        'Your account changed. Reopen this screen.',
+        'session_changed',
+      );
+    }
+  }
+
+  Future<AuthResponse> _startRefresh(String uid) {
+    final flight = _client.auth.refreshSession();
+    _refresh.flight = flight;
+    _refresh.uid = uid;
+    void clear() {
+      if (identical(_refresh.flight, flight)) {
+        _refresh.flight = null;
+        _refresh.uid = null;
+      }
+    }
+
+    // Both success and failure clear the flight only when it settles. This
+    // observation cannot create an unhandled duplicate failed future.
+    unawaited(
+      flight.then<void>(
+        (_) => clear(),
+        onError: (Object _, StackTrace _) => clear(),
+      ),
+    );
+    return flight;
   }
 
   Future<dynamic> get(String path, {Map<String, String>? query}) =>
@@ -272,7 +368,7 @@ class NeuroApi {
           e is TimeoutException ? 'timeout' : 'network',
         );
       }
-      if (_testSession == null && client.auth.currentSession?.user.id != uid) {
+      if (_testSession == null && _client.auth.currentSession?.user.id != uid) {
         throw const ApiException(
           401,
           'Your account changed. Reopen this screen.',

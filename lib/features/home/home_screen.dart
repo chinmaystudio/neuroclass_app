@@ -65,8 +65,9 @@ class _Workspace extends StatefulWidget {
 
 class _WorkspaceState extends State<_Workspace> {
   final nav = GlobalKey<NavigatorState>();
+  late final workspaceApi = widget.api.forUser(widget.uid);
   late final HomeSource source = SupabaseHomeSource(
-    widget.api,
+    workspaceApi,
     widget.uid,
     widget.teacher,
   );
@@ -86,7 +87,7 @@ class _WorkspaceState extends State<_Workspace> {
           openResult: (c, x) => Navigator.of(c).push<void>(
             MaterialPageRoute(
               builder: (_) => assessmentResultScreen(
-                api: widget.api,
+                api: workspaceApi,
                 testId: x.id,
                 isTeacher: widget.teacher,
                 ownAttemptId: x.lastAttemptId,
@@ -97,7 +98,7 @@ class _WorkspaceState extends State<_Workspace> {
           openTestsForClass: (c, r) => Navigator.of(c).push<void>(
             MaterialPageRoute(
               builder: (_) => AssessmentScreen(
-                api: widget.api,
+                api: workspaceApi,
                 classroomId: r.id,
                 isTeacher: widget.teacher,
                 classroomName: r.name,
@@ -107,7 +108,7 @@ class _WorkspaceState extends State<_Workspace> {
           openClassroom: (c, r) => Navigator.of(c).push<void>(
             MaterialPageRoute(
               builder: (_) => ClassroomScreen(
-                api: widget.api,
+                api: workspaceApi,
                 room: r,
                 isTeacher: widget.teacher,
                 source: source,

@@ -58,7 +58,7 @@ class _Detail extends State<AssignmentDetail> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     if (!widget.isTeacher) {
       try {
-        final uid = s.api.client.auth.currentUser?.id;
+        final uid = s.api.workspaceUserId;
         if (uid != null) {
           journal = DraftJournal(
             'nc:assignment-draft:v1:$uid:${s.classroomId}:${widget.id}',

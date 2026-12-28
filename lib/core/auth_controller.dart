@@ -7,6 +7,9 @@ import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'neuro_api.dart';
+import 'mobile_oauth.dart';
+
+export 'mobile_oauth.dart' show matchesNeuroOAuthCallback;
 
 /// Use with FlutterAuthClientOptions(localStorage: ...). Only the Supabase SDK
 /// receives these persisted bytes. No user role or password is cached here.
@@ -185,35 +188,24 @@ const neuroGoogleRedirectUrl = String.fromEnvironment(
   'NEUROCLASS_GOOGLE_REDIRECT_URL',
 );
 
-/// Bind the same predicate when enabling FlutterAuthClientOptions deep links.
-/// Accept an authorization code only at the exact configured callback.
-bool matchesNeuroOAuthCallback(Uri incoming, String? configured) {
-  final target = Uri.tryParse(configured ?? '');
-  return target != null &&
-      _validCallback(target) &&
-      incoming.scheme == target.scheme &&
-      incoming.host == target.host &&
-      incoming.port == target.port &&
-      incoming.path == target.path &&
-      incoming.userInfo.isEmpty &&
-      !incoming.hasFragment &&
-      !incoming.queryParameters.containsKey('access_token') &&
-      !incoming.queryParameters.containsKey('refresh_token') &&
-      (incoming.queryParameters['code']?.isNotEmpty == true ||
-          incoming.queryParameters.containsKey('error'));
-}
-
-bool _validCallback(Uri u) => u.toString() == 'neuroclass://auth/callback';
-
 class AuthController extends ChangeNotifier {
-  AuthController(SupabaseClient client, {String? googleRedirectUrl})
-    : _source = _SupabaseGateway(client),
-      _redirect = googleRedirectUrl ?? neuroGoogleRedirectUrl;
+  AuthController(
+    SupabaseClient client, {
+    String? googleRedirectUrl,
+    MobileOAuthFlow? oauthFlow,
+  }) : _source = _SupabaseGateway(client),
+       _redirect = googleRedirectUrl ?? neuroGoogleRedirectUrl,
+       _oauth = oauthFlow;
   @visibleForTesting
-  AuthController.withGateway(this._source, {String? googleRedirectUrl})
-    : _redirect = googleRedirectUrl ?? '';
+  AuthController.withGateway(
+    this._source, {
+    String? googleRedirectUrl,
+    MobileOAuthFlow? oauthFlow,
+  }) : _redirect = googleRedirectUrl ?? '',
+       _oauth = oauthFlow;
   final NeuroAuthGateway _source;
   final String _redirect;
+  final MobileOAuthFlow? _oauth;
   AuthPhase _phase = AuthPhase.loading;
   AuthPhase get phase => _phase;
   User? _user;
@@ -223,9 +215,12 @@ class AuthController extends ChangeNotifier {
   String? _error;
   String? get error => _error;
   String? _notice;
-  String? get notice => _notice;
+  String? get notice => googleError == null ? _notice : null;
   bool _busy = false;
   bool get busy => _busy;
+  bool get googlePending => _oauth?.active ?? false;
+  bool get googleCanCancel => _oauth?.canCancel ?? false;
+  String? get googleError => _oauth?.error;
   bool _closed = false;
   int _generation = 0;
   String? _readingUid;
@@ -235,7 +230,7 @@ class AuthController extends ChangeNotifier {
   StreamSubscription<User?>? _subscription;
   bool get googleEnabled {
     final u = Uri.tryParse(_redirect);
-    return u != null && _validCallback(u);
+    return u?.toString() == mobileOAuthCallback;
   }
 
   void _emit() {
@@ -256,6 +251,7 @@ class AuthController extends ChangeNotifier {
 
   Future<void> initialize() async {
     if (_subscription != null) return;
+    _oauth?.addListener(_emit);
     _subscription = _source.changes.listen(
       (event) {
         // Do not perform a profile query inside the auth SDK callback. Use the
@@ -381,8 +377,15 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  Future<T> _act<T>(Future<T> Function() work) async {
-    if (busy) {
+  Future<T> _act<T>(
+    Future<T> Function() work, {
+    bool allowSignedInCleanup = false,
+  }) async {
+    if (busy ||
+        (googlePending &&
+            !(allowSignedInCleanup &&
+                _source.user != null &&
+                _oauth?.phase == MobileOAuthPhase.blocked))) {
       throw const AuthActionException(
         'Another authentication request is still in progress.',
       );
@@ -478,9 +481,20 @@ class AuthController extends ChangeNotifier {
         'Mobile Google sign-in is not configured. Use email and password.',
       );
     }
-    await _source.google(_redirect);
+    if (_oauth != null) {
+      await _oauth.begin(() => _source.google(_redirect));
+    } else {
+      await _source.google(_redirect);
+    }
     _notice = 'Finish signing in in your browser and return to NeuroClass.';
   });
+  Future<void> cancelGoogle() async {
+    if (!busy && googleCanCancel) {
+      _notice = null;
+      await _oauth?.cancel();
+    }
+  }
+
   Future<void> signOut() => _act(() async {
     _signingOut = true;
     _generation++;
@@ -500,12 +514,13 @@ class AuthController extends ChangeNotifier {
     } finally {
       _signingOut = false;
     }
-  });
+  }, allowSignedInCleanup: true);
   @override
   void dispose() {
     _closed = true;
     _generation++;
     _subscription?.cancel();
+    _oauth?.removeListener(_emit);
     _source.dispose();
     super.dispose();
   }

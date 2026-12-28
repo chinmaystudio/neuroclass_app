@@ -1,10 +1,12 @@
 import 'dart:async';
 
+import 'package:app_links/app_links.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/auth_controller.dart';
 import 'core/neuro_api.dart';
+import 'core/mobile_oauth.dart';
 import 'features/home/home_screen.dart';
 import 'screens/auth_screen.dart';
 import 'theme/neuro_theme.dart';
@@ -27,6 +29,8 @@ class _NeuroClassBootstrapState extends State<NeuroClassBootstrap> {
   late Future<({NeuroApi api, AuthController auth})> initial;
   NeuroApi? _api;
   AuthController? _auth;
+  MobileOAuthFlow? _oauth;
+  StreamSubscription<Uri>? _oauthLinks;
 
   @override
   void initState() {
@@ -38,6 +42,9 @@ class _NeuroClassBootstrapState extends State<NeuroClassBootstrap> {
     final callback = neuroGoogleRedirectUrl == 'neuroclass://auth/callback'
         ? neuroGoogleRedirectUrl
         : '';
+    final pkceStorage = NeuroSecurePkceStorage(
+      Uri.parse(neuroSupabaseUrl).host,
+    );
     await Supabase.initialize(
       url: neuroSupabaseUrl,
       publishableKey: neuroSupabasePublishableKey,
@@ -46,26 +53,60 @@ class _NeuroClassBootstrapState extends State<NeuroClassBootstrap> {
         localStorage: NeuroSecureSessionStorage(
           Uri.parse(neuroSupabaseUrl).host,
         ),
-        pkceAsyncStorage: NeuroSecurePkceStorage(
-          Uri.parse(neuroSupabaseUrl).host,
-        ),
-        detectSessionInUri: callback.isNotEmpty,
-        detectSessionInUriPredicate: (uri) =>
-            matchesNeuroOAuthCallback(uri, callback),
+        pkceAsyncStorage: pkceStorage,
+        // Handle links only through our pending PKCE flow, not globally.
+        detectSessionInUri: false,
       ),
     );
     final client = Supabase.instance.client;
     final api = NeuroApi(client);
-    final auth = AuthController(client, googleRedirectUrl: callback);
+    final oauth = callback.isEmpty
+        ? null
+        : MobileOAuthFlow(
+            storage: pkceStorage,
+            hasSession: () => client.auth.currentSession != null,
+            exchange: (code) async {
+              await client.auth.exchangeCodeForSession(code);
+            },
+            // Pinned GoTrue 2.27.4 PKCE storage key. Delete only the verifier,
+            // never the signed-in session or other protected storage.
+            clearVerifier: () => pkceStorage.removeItem(
+              key: 'supabase.auth.token-code-verifier',
+            ),
+          );
+    await oauth?.restore();
+    final auth = AuthController(
+      client,
+      googleRedirectUrl: callback,
+      oauthFlow: oauth,
+    );
     _api = api;
     _auth = auth;
+    _oauth = oauth;
     unawaited(auth.initialize());
+    if (oauth != null) {
+      final links = AppLinks();
+      _oauthLinks = links.uriLinkStream.listen(
+        (link) => unawaited(oauth.handle(link)),
+        onError: (Object _) => oauth.linkError(),
+      );
+      unawaited(() async {
+        try {
+          final link = await links.getInitialLink();
+          if (mounted && link != null) await oauth.handle(link);
+        } catch (_) {
+          oauth.linkError();
+        }
+      }());
+    }
     return (api: api, auth: auth);
   }
 
   @override
   void dispose() {
+    _oauthLinks?.cancel();
     _auth?.dispose();
+    _oauth?.dispose();
     _api?.dispose();
     super.dispose();
   }
@@ -125,38 +166,46 @@ class NeuroClassApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
     valueListenable: neuroAppearance,
-    builder: (context, mode, _) => MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'NeuroClass',
-      theme: neuroTheme(Brightness.light),
-      darkTheme: neuroTheme(Brightness.dark),
-      themeMode: mode,
-      home: ListenableBuilder(
-        listenable: auth,
-        builder: (context, _) {
-          switch (auth.phase) {
-            case AuthPhase.loading:
-              return const Scaffold(
-                body: Center(
-                  child: CircularProgressIndicator(
-                    semanticsLabel: 'Loading your account',
+    builder: (context, mode, _) => ListenableBuilder(
+      listenable: auth,
+      builder: (context, _) => MaterialApp(
+        // The root navigator is part of the authorization boundary too: modal
+        // dialogs, sheets and explicitly root-pushed pages must not survive a
+        // revoked role, sign-out, or account switch. Same-account token/role
+        // refresh retains the key, preserving an in-progress exam.
+        key: ValueKey((auth.phase, auth.user?.id, auth.role)),
+        debugShowCheckedModeBanner: false,
+        title: 'NeuroClass',
+        theme: neuroTheme(Brightness.light),
+        darkTheme: neuroTheme(Brightness.dark),
+        themeMode: mode,
+        home: ListenableBuilder(
+          listenable: auth,
+          builder: (context, _) {
+            switch (auth.phase) {
+              case AuthPhase.loading:
+                return const Scaffold(
+                  body: Center(
+                    child: CircularProgressIndicator(
+                      semanticsLabel: 'Loading your account',
+                    ),
                   ),
-                ),
-              );
-            case AuthPhase.signedOut:
-              return AuthScreen(auth: auth);
-            case AuthPhase.needsRole:
-              return ChooseRoleScreen(auth: auth);
-            case AuthPhase.signedIn:
-              return HomeScreen(
-                key: ValueKey((auth.user?.id, auth.role)),
-                api: api,
-                auth: auth,
-              );
-            case AuthPhase.error:
-              return AuthRecoveryScreen(auth: auth);
-          }
-        },
+                );
+              case AuthPhase.signedOut:
+                return AuthScreen(auth: auth);
+              case AuthPhase.needsRole:
+                return ChooseRoleScreen(auth: auth);
+              case AuthPhase.signedIn:
+                return HomeScreen(
+                  key: ValueKey((auth.user?.id, auth.role)),
+                  api: api,
+                  auth: auth,
+                );
+              case AuthPhase.error:
+                return AuthRecoveryScreen(auth: auth);
+            }
+          },
+        ),
       ),
     ),
   );

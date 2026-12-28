@@ -176,4 +176,37 @@ void main() {
       );
     },
   );
+  test('workspace API refuses stale callbacks after account switch', () async {
+    var current = 'fixture-a';
+    var sends = 0;
+    final root = testApi(
+      MockClient((r) async {
+        sends++;
+        return http.Response('{}', 200);
+      }),
+      session: (_) async => (userId: current, token: 'fixture-token'),
+    );
+    final oldWorkspace = root.forUser('fixture-a');
+    await oldWorkspace.get('/api/v1/tests');
+    expect(sends, 1);
+    current = 'fixture-b';
+    await expectLater(
+      oldWorkspace.put(
+        '/api/v1/attempts/old/answers/one',
+        body: {'response': 'private fixture'},
+      ),
+      throwsA(
+        isA<ApiException>().having((e) => e.code, 'code', 'session_changed'),
+      ),
+    );
+    expect(sends, 1);
+    expect(oldWorkspace.workspaceUserId, 'fixture-a');
+    expect(() => oldWorkspace.client, throwsA(isA<ApiException>()));
+    expect(
+      () => oldWorkspace.forUser('fixture-b'),
+      throwsA(isA<ApiException>()),
+    );
+    await root.forUser('fixture-b').get('/api/v1/tests');
+    expect(sends, 2);
+  });
 }

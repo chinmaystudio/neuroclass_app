@@ -42,7 +42,7 @@ class _AttemptState extends State<_AttemptPage> with WidgetsBindingObserver {
     )..seed(obj(state['answers']));
     anchor(state);
     WidgetsBinding.instance.addObserver(this);
-    final uid = widget.api.client.auth.currentUser?.id;
+    final uid = widget.api.workspaceUserId;
     if (uid != null) draftKey = 'nc:exam:v1:$uid:$attempt';
     unawaited(restore());
     tick = Timer.periodic(const Duration(seconds: 1), (_) {
