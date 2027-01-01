@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme/neuro_theme.dart';
 import '../../theme/neuro_icons.dart';
 import 'home_source.dart';
+import 'classroom_invite.dart';
 
 String homeDate(DateTime date) {
   const months = [
@@ -168,9 +169,15 @@ class _BannerArt extends CustomPainter {
 }
 
 class ClassTile extends StatelessWidget {
-  const ClassTile(this.room, {super.key, required this.onTap});
+  const ClassTile(
+    this.room, {
+    super.key,
+    required this.onTap,
+    this.isTeacher = false,
+  });
   final NeuroClassroom room;
   final VoidCallback onTap;
+  final bool isTeacher;
   @override
   Widget build(BuildContext c) {
     final p = NeuroPalette.of(c);
@@ -242,6 +249,11 @@ class ClassTile extends StatelessWidget {
                   ],
                 ),
               ),
+              if (isTeacher && room.code.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                  child: ClassroomInviteActions(code: room.code),
+                ),
             ],
           ),
         ),

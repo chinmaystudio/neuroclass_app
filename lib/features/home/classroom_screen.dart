@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/neuro_api.dart';
@@ -15,6 +14,8 @@ import 'home_source.dart';
 import 'roster_screen.dart';
 import 'privacy_settings.dart';
 import 'home_widgets.dart';
+import 'classroom_invite.dart';
+import 'ai_connector_screen.dart';
 
 /// Only hard-coded official web destinations; never put sessions or tokens in links.
 Future<void> openNeuroWeb(BuildContext c, String path) async {
@@ -169,34 +170,18 @@ class ClassroomScreen extends StatelessWidget {
                               'Class code: ${room.code}',
                               style: t.titleSmall,
                             ),
-                            TextButton.icon(
-                              icon: const Icon(Icons.copy_outlined, size: 17),
-                              label: const Text('Copy code'),
-                              onPressed: () async {
-                                try {
-                                  await Clipboard.setData(
-                                    ClipboardData(text: room.code),
-                                  );
-                                  if (c.mounted) {
-                                    ScaffoldMessenger.of(c).showSnackBar(
-                                      const SnackBar(
-                                        content: Text('Class code copied.'),
-                                      ),
-                                    );
-                                  }
-                                } catch (_) {
-                                  if (c.mounted) {
-                                    ScaffoldMessenger.of(c).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Could not copy the class code.',
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                }
-                              },
-                            ),
+                            if (isTeacher)
+                              ClassroomInviteActions(code: room.code)
+                            else
+                              TextButton.icon(
+                                icon: const Icon(Icons.copy_outlined, size: 17),
+                                label: const Text('Copy code'),
+                                onPressed: () => copyClassroomText(
+                                  c,
+                                  room.code,
+                                  'Class code',
+                                ),
+                              ),
                           ],
                         ),
                       ),
@@ -249,13 +234,13 @@ class ClassroomScreen extends StatelessWidget {
                         leading: const Icon(Icons.open_in_new, size: 20),
                         title: const Text('Connected AI tools'),
                         subtitle: const Text(
-                          'Opens the NeuroClass website; sign in there separately.',
+                          'Connect Claude or ChatGPT with account consent',
                         ),
-                        onTap: () => openNeuroWeb(
-                          c,
-                          isTeacher
-                              ? '/teacher/integrations'
-                              : '/student/integrations',
+                        onTap: () => Navigator.of(c).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                AiConnectorScreen(teacher: isTeacher),
+                          ),
                         ),
                       ),
                     ),

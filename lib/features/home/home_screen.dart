@@ -11,6 +11,7 @@ import 'privacy_settings.dart';
 import 'progress_summary.dart';
 import 'home_source.dart';
 import 'home_widgets.dart';
+import 'ai_connector_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.api, required this.auth});
@@ -553,6 +554,7 @@ class _HomeDashboardState extends State<NeuroHomeDashboard> {
                             items[n * columns + j],
                             key: ValueKey(items[n * columns + j].id),
                             onTap: () => open(items[n * columns + j]),
+                            isTeacher: teacher,
                           )
                         : const SizedBox.shrink(),
                   ),
@@ -873,6 +875,23 @@ class _HomeDashboardState extends State<NeuroHomeDashboard> {
                     );
                   }
                 },
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 20),
+        const HomeHeading('Integrations'),
+        const SizedBox(height: 8),
+        Card(
+          child: ListTile(
+            title: const Text('Connected AI tools'),
+            subtitle: const Text(
+              'Connect Claude or ChatGPT with account consent',
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => AiConnectorScreen(teacher: teacher),
               ),
             ),
           ),
