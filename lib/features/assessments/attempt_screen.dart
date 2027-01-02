@@ -330,9 +330,9 @@ class _AttemptState extends State<_AttemptPage> with WidgetsBindingObserver {
         );
       }
       final receipt = obj(result['receipt']);
-      final revisions = receipt['answerRevisions'];
-      final matched = revisions is Map
-          ? queue.retainReceiptDisagreements(obj(revisions))
+      final revisions = receiptRevisions(receipt, attempt);
+      final matched = revisions != null
+          ? queue.retainReceiptDisagreements(revisions)
           : null;
       if (matched == false) await persist();
       finished({

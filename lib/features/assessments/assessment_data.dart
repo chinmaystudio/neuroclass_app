@@ -35,7 +35,8 @@ const codeLanguages = [
 ];
 bool nativeListEligible(ExamMap test) {
   final req = obj(test['requirements']);
-  return test['proctored'] == false &&
+  return req['browserOnly'] != true &&
+      test['proctored'] == false &&
       req['camera'] == false &&
       req['identity'] == false &&
       req['fullscreen'] == false;
@@ -43,7 +44,9 @@ bool nativeListEligible(ExamMap test) {
 
 bool nativeExamEligible(ExamMap state) {
   final test = obj(state['test']);
-  if (test['allowBackNavigation'] == false) {
+  if (test['allowBackNavigation'] == false ||
+      obj(test['security'])['singleDevice'] == true ||
+      obj(test['security'])['watermark'] == true) {
     return false; // No cross-device navigation cursor on this API.
   }
   final security = obj(test['security']);
@@ -56,6 +59,19 @@ bool nativeExamEligible(ExamMap state) {
     'blockClipboard',
     'tabSwitchDetection',
   ].every((k) => security[k] == false);
+}
+
+// Older submission receipts used answerRevisions. Verify the attempt binding
+// whenever the API supplies it and keep a missing revision map unconfirmed.
+ExamMap? receiptRevisions(ExamMap receipt, String attempt) {
+  if (receipt.containsKey('attemptId') && receipt['attemptId'] != attempt) {
+    return null;
+  }
+  final revisions = receipt['revisions'] ?? receipt['answerRevisions'];
+  if (revisions is! Map || revisions.values.any((v) => v is! int || v < 0)) {
+    return null;
+  }
+  return obj(revisions);
 }
 
 bool sameAnswer(dynamic a, dynamic b) {

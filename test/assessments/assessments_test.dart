@@ -11,6 +11,31 @@ import 'package:neuroclassmobile/features/assessments/assessment_screen.dart';
 import 'package:neuroclassmobile/core/neuro_api.dart';
 
 void main() {
+  test('browser policies route to web before starting a timed attempt', () {
+    expect(
+      nativeListEligible({
+        'proctored': false,
+        'requirements': {
+          'browserOnly': true,
+          'camera': false,
+          'identity': false,
+          'fullscreen': false,
+        },
+      }),
+      isFalse,
+    );
+  });
+  test('receipts bind saved revisions to the current attempt', () {
+    final saved = {'q1': 3};
+    expect(receiptRevisions({'revisions': saved}, 'a'), saved);
+    expect(receiptRevisions({'answerRevisions': saved}, 'a'), saved);
+    expect(
+      receiptRevisions({'attemptId': 'b', 'revisions': saved}, 'a'),
+      isNull,
+    );
+    expect(receiptRevisions({}, 'a'), isNull);
+    expect(receiptRevisions({'revisions': {'q1': -1}}, 'a'), isNull);
+  });
   test('unknown or monitored assessment policies are never eligible for native execution', () {
     expect(
       nativeListEligible({
