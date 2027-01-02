@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -63,6 +64,39 @@ class LocalUpload {
   const LocalUpload(this.name, this.mime, this.bytes);
   final String name, mime;
   final Uint8List bytes;
+}
+
+// Material processing is stricter than general assignment attachments.
+void checkClassMaterial(LocalUpload upload) {
+  final b = upload.bytes;
+  final ext = upload.name.split('.').last.toLowerCase();
+  if (b.isEmpty || b.length > 15 * 1024 * 1024) {
+    throw const FormatException('Choose a non-empty material up to 15 MB.');
+  }
+  if (upload.mime != materialMime[ext] ||
+      !const {'pdf', 'docx', 'txt', 'md', 'csv', 'json'}.contains(ext)) {
+    throw const FormatException('The type does not match the file name.');
+  }
+  if (ext == 'pdf' || ext == 'docx') {
+    final signature = ext == 'pdf' ? ascii.encode('%PDF-') : [80, 75, 3, 4];
+    if (b.length < signature.length ||
+        !signature.asMap().entries.every(
+          (entry) => b[entry.key] == entry.value,
+        )) {
+      throw const FormatException('The file does not match its extension.');
+    }
+    return;
+  }
+  if (b.length > 2000000 || b.contains(0)) {
+    throw const FormatException('Select a UTF-8 text file up to 2 MB.');
+  }
+  try {
+    final text = utf8.decode(b);
+    if (text.trim().isEmpty) throw const FormatException();
+    if (ext == 'json') jsonDecode(text);
+  } on FormatException {
+    throw const FormatException('Check text encoding and file contents.');
+  }
 }
 
 Future<LocalUpload?> pickLearningFile(
@@ -135,15 +169,19 @@ class LearningApi {
       await api.get('/api/materials', query: {'classroomId': classroomId}),
     )['materials'],
   );
-  Future<Json> uploadMaterial(LocalUpload f) async => objectOf(
-    await api.multipart(
-      '/api/materials',
-      fields: {'classroomId': classroomId},
-      bytes: f.bytes,
-      filename: f.name,
-      mimeType: f.mime,
-    ),
-  );
+  Future<Json> uploadMaterial(LocalUpload f) async {
+    checkClassMaterial(f);
+    return objectOf(
+      await api.multipart(
+        '/api/materials',
+        fields: {'classroomId': classroomId},
+        bytes: f.bytes,
+        filename: f.name,
+        mimeType: f.mime,
+      ),
+    );
+  }
+
   Future<Json> materialLink(String id) async => objectOf(
     await api.get(
       '/api/materials/download',

@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 /// The installed-app notes are static and need no network or account access.
-const mobileReleaseVersion = '2.0.4';
+const mobileReleaseVersion = '2.0.5';
 
 Future<void> showMobileReleaseNotes(BuildContext context) => showDialog<void>(
   context: context,
@@ -37,6 +37,15 @@ Future<void> showMobileReleaseNotes(BuildContext context) => showDialog<void>(
           SizedBox(height: 4),
           Text(
             'Fullscreen-exit settings offer warning, pause or auto-submission where supported by the classroom service. Some exams require the web browser.',
+          ),
+          SizedBox(height: 14),
+          Text(
+            'Attendance and classroom materials',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+          SizedBox(height: 4),
+          Text(
+            'Legacy attendance enrollment requires a confirmed email. Material uploads validate size, file type and basic contents before sharing.',
           ),
           SizedBox(height: 14),
           Text('Windows desktop is not part of this update.'),

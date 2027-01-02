@@ -57,6 +57,30 @@ class CaptureApi extends Fake implements NeuroApi {
 }
 
 void main() {
+  test(
+    'legacy attendance email is verified and bound to the original account',
+    () {
+      String? lookup(String? uid, String? email, String? confirmed) =>
+          verifiedAttendanceEmail(
+            expectedUid: 'owner',
+            currentUid: uid,
+            email: email,
+            emailConfirmedAt: confirmed,
+          );
+      expect(
+        lookup('owner', '  teacher@example.invalid ', 'confirmed'),
+        'teacher@example.invalid',
+      );
+      expect(lookup('owner', 'teacher@example.invalid', null), isNull);
+      expect(lookup('owner', 'teacher@example.invalid', ''), isNull);
+      expect(lookup('owner', '   ', 'confirmed'), isNull);
+      expect(
+        () => lookup('switched', 'teacher@example.invalid', 'confirmed'),
+        throwsA(isA<AttendanceProblem>()),
+      );
+      expect(() => lookup(null, null, null), throwsA(isA<AttendanceProblem>()));
+    },
+  );
   late CaptureApi api;
   late AttendanceRepository repo;
   setUp(() {

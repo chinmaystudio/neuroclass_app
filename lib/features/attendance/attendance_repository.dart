@@ -15,6 +15,27 @@ JsonMap attendanceMap(Object? value) {
   return Map<String, dynamic>.from(value);
 }
 
+/// Legacy unlinked rosters may be matched only by the current, confirmed
+/// account's exact email. A linked roster always takes priority at the caller.
+String? verifiedAttendanceEmail({
+  required String expectedUid,
+  required String? currentUid,
+  required String? email,
+  required String? emailConfirmedAt,
+}) {
+  if (currentUid != expectedUid) {
+    throw const AttendanceProblem('Account changed. Reopen attendance.');
+  }
+  final value = email?.trim();
+  if (emailConfirmedAt == null ||
+      emailConfirmedAt.isEmpty ||
+      value == null ||
+      value.isEmpty) {
+    return null;
+  }
+  return value;
+}
+
 class AttendanceProblem implements Exception {
   const AttendanceProblem(this.message);
   final String message;
@@ -93,18 +114,23 @@ class AttendanceRepository {
   Future<AttendanceSession?> active(String classroom, bool teacher) async {
     Object? raw;
     if (teacher) {
+      final uid = _uid;
       raw = await api.client
           .from('attendance_sessions')
           .select(
             'id,classroom_id,title,status,ends_at,verification_policy,session_code,radius_meters',
           )
           .eq('classroom_id', classroom)
-          .eq('teacher_id', _uid)
+          .eq('teacher_id', uid)
           .eq('status', 'open')
           .gt('ends_at', DateTime.now().toUtc().toIso8601String())
           .order('created_at', ascending: false)
           .limit(1)
-          .maybeSingle();
+          .maybeSingle()
+          .timeout(const Duration(seconds: 20));
+      if (_uid != uid) {
+        throw const AttendanceProblem('Account changed. Reopen attendance.');
+      }
     } else {
       raw = attendanceMap(
         await api.get(
@@ -124,16 +150,27 @@ class AttendanceRepository {
         .select(cols)
         .eq('classroom_id', classroom)
         .eq('user_id', uid)
-        .maybeSingle();
-    final email = api.client.auth.currentUser?.email?.trim();
-    if (row == null && email != null && email.isNotEmpty) {
+        .maybeSingle()
+        .timeout(const Duration(seconds: 20));
+    final user = api.client.auth.currentUser;
+    final email = verifiedAttendanceEmail(
+      expectedUid: uid,
+      currentUid: user?.id,
+      email: user?.email,
+      emailConfirmedAt: user?.emailConfirmedAt,
+    );
+    if (row == null && email != null) {
       row = await api.client
           .from('students')
           .select(cols)
           .eq('classroom_id', classroom)
           .isFilter('user_id', null)
           .eq('email', email)
-          .maybeSingle();
+          .maybeSingle()
+          .timeout(const Duration(seconds: 20));
+    }
+    if (_uid != uid) {
+      throw const AttendanceProblem('Account changed. Reopen attendance.');
     }
     return row == null ? null : attendanceMap(row);
   }
@@ -143,13 +180,18 @@ class AttendanceRepository {
     String session,
     String student,
   ) async {
+    final uid = _uid;
     final row = await api.client
         .from('attendance')
         .select('status')
         .eq('classroom_id', classroom)
         .eq('session_id', session)
         .eq('student_id', student)
-        .maybeSingle();
+        .maybeSingle()
+        .timeout(const Duration(seconds: 20));
+    if (_uid != uid) {
+      throw const AttendanceProblem('Account changed. Reopen attendance.');
+    }
     return row?['status'] as String?;
   }
 

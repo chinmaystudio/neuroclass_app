@@ -24,7 +24,7 @@ void main() {
     );
     await t.tap(find.text("What's new"));
     await t.pumpAndSettle();
-    expect(find.text("What's new in NeuroClass 2.0.4"), findsOneWidget);
+    expect(find.text("What's new in NeuroClass 2.0.5"), findsOneWidget);
     expect(find.text('More reliable assessments'), findsOneWidget);
     expect(
       find.text('Windows desktop is not part of this update.'),

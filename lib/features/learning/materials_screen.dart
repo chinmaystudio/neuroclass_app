@@ -70,6 +70,7 @@ class _MaterialsState extends State<MaterialsScreen> {
       'json',
     ], 15 * 1048576);
     if (f == null || !mounted) return;
+    checkClassMaterial(f);
     if (!await confirmLearning(
       context,
       'Share material with this class?',

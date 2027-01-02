@@ -86,21 +86,36 @@ class FixtureTutor extends LearningApi {
 }
 
 void main() {
+  test('a mislabeled PDF is rejected before sending any request', () async {
+    final api = CaptureApi();
+    final s = LearningApi(api, 'class-a');
+    await expectLater(
+      s.uploadMaterial(
+        LocalUpload(
+          'lesson.pdf',
+          'application/pdf',
+          Uint8List.fromList([1, 2, 3]),
+        ),
+      ),
+      throwsFormatException,
+    );
+    expect(api.path, isNull);
+    expect(api.body, isNull);
+  });
+
   test('native upload carries classroom scope, bytes and declared file type, not a local path', () async {
     final api = CaptureApi();
     final s = LearningApi(api, 'class-a');
+    final pdf =
+        '%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n'.codeUnits;
     final r = await s.uploadMaterial(
-      LocalUpload(
-        'lesson.pdf',
-        'application/pdf',
-        Uint8List.fromList([1, 2, 3]),
-      ),
+      LocalUpload('lesson.pdf', 'application/pdf', Uint8List.fromList(pdf)),
     );
     expect(api.path, '/api/materials');
     expect(api.fields, {'classroomId': 'class-a'});
     expect(api.mime, 'application/pdf');
     expect(api.fileName, 'lesson.pdf');
-    expect(api.body, [1, 2, 3]);
+    expect(api.body, pdf);
     expect(r['material']['extraction_status'], 'pending');
   });
   test('teacher create/edit, publish and human grade use versioned API; sandbox run is separate', () async {
