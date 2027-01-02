@@ -296,7 +296,19 @@ class _TeacherEditorState extends State<_TeacherEditor> {
     decoration: InputDecoration(labelText: title),
     items: [
       for (final value in values)
-        DropdownMenuItem(value: value, child: Text(value.replaceAll('_', ' '))),
+        DropdownMenuItem(
+          value: value,
+          child: Text(
+            key == 'fullscreenExitPolicy'
+                ? const {
+                        'flag': 'Warn and continue',
+                        'pause': 'Pause until return',
+                        'auto_submit': 'Auto-submit the exam',
+                      }[value] ??
+                      value
+                : value.replaceAll('_', ' '),
+          ),
+        ),
     ],
     onChanged: locked || working ? null : (v) => nested('security', key, v),
   );
@@ -483,6 +495,20 @@ class _TeacherEditorState extends State<_TeacherEditor> {
                           'blockClipboard',
                         ].contains(e.key),
                       ),
+                    if (obj(meta['security'])['requireFullscreen'] !=
+                        false) ...[
+                      policy(
+                        'fullscreenExitPolicy',
+                        'When a student exits full screen',
+                        ['flag', 'pause', 'auto_submit'],
+                        'flag',
+                      ),
+                      if (obj(meta['security'])['fullscreenExitPolicy'] ==
+                          'auto_submit')
+                        const Text(
+                          'The first recorded exit ends the attempt, even if accidental. Only answers saved on the server count.',
+                        ),
+                    ],
                   ],
                 ),
                 ExpansionTile(
@@ -501,10 +527,6 @@ class _TeacherEditorState extends State<_TeacherEditor> {
                       'warn',
                     ),
                     policy('cameraDisconnectPolicy', 'Camera disconnect', [
-                      'flag',
-                      'pause',
-                    ], 'flag'),
-                    policy('fullscreenExitPolicy', 'Fullscreen exit', [
                       'flag',
                       'pause',
                     ], 'flag'),

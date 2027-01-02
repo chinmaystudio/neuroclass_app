@@ -33,6 +33,8 @@ void main() {
   testWidgets(
     'teacher can create a draft using the documented route without publishing it',
     (t) async {
+      await t.binding.setSurfaceSize(const Size(680, 2400));
+      addTearDown(() => t.binding.setSurfaceSize(null));
       final calls = <String>[];
       dynamic made;
       final api = client((r) async {
@@ -68,11 +70,19 @@ void main() {
         (w) => w is TextField && w.decoration?.labelText == 'Test title',
       );
       await t.enterText(title, 'Fixture exam');
+      await t.tap(find.text('Exam security'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Warn and continue'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Auto-submit the exam').last);
+      await t.pumpAndSettle();
+      expect(find.textContaining('first recorded exit'), findsOneWidget);
       await t.tap(find.text('Save'));
       await t.pumpAndSettle();
       expect(made['title'], 'Fixture exam');
       expect(made['durationMinutes'], 45);
       expect(made['security']['requireFullscreen'], true);
+      expect(made['security']['fullscreenExitPolicy'], 'auto_submit');
       expect(calls.where((e) => e.startsWith('POST')), [
         'POST /api/v1/classrooms/c/tests',
       ]);
