@@ -12,6 +12,7 @@ import 'progress_summary.dart';
 import 'home_source.dart';
 import 'home_widgets.dart';
 import 'ai_connector_screen.dart';
+import 'release_notes.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.api, required this.auth});
@@ -307,6 +308,10 @@ class _HomeDashboardState extends State<NeuroHomeDashboard> {
                 ),
               ),
             ),
+          TextButton(
+            onPressed: () => showMobileReleaseNotes(c),
+            child: const Text("What's new"),
+          ),
           IconButton(
             tooltip: 'Open profile',
             onPressed: () => selectTab(3),

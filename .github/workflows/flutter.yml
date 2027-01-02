@@ -21,17 +21,17 @@ jobs:
       - run: flutter test
       - run: flutter build apk --debug --dart-define=NEUROCLASS_GOOGLE_REDIRECT_URL=neuroclass://auth/callback
       - uses: actions/upload-artifact@v4
-        if: github.ref != 'refs/heads/rebuild/qa-2.0.3'
+        if: github.ref != 'refs/heads/rebuild/qa-2.0.4'
         with:
           name: neuroclass-android-test
           path: build/app/outputs/flutter-apk/app-debug.apk
       # Release transport artifact only: no keystore, signing secrets, GitHub Release or store publication.
       # The exact QA branch can compile/verify the same unsigned candidate; no debug artifact upload is needed there.
       - name: Compile unsigned universal Android release with approved mobile OAuth
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rebuild/qa-2.0.3')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rebuild/qa-2.0.4')
         run: flutter build apk --release --no-pub --dart-define=NEUROCLASS_GOOGLE_REDIRECT_URL=neuroclass://auth/callback
       - name: Check release identity and unsigned status
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rebuild/qa-2.0.3')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rebuild/qa-2.0.4')
         shell: bash
         run: |
           set -euo pipefail
@@ -39,14 +39,14 @@ jobs:
           test -s "$apk"
           bt="$ANDROID_HOME/build-tools/36.0.0"
           "$bt/aapt" dump badging "$apk" > "$RUNNER_TEMP/release.badging"
-          grep -F "package: name='com.app.neuroclassmobile' versionCode='23' versionName='2.0.3'" "$RUNNER_TEMP/release.badging"
+          grep -F "package: name='com.app.neuroclassmobile' versionCode='24' versionName='2.0.4'" "$RUNNER_TEMP/release.badging"
           if grep -q '^application-debuggable' "$RUNNER_TEMP/release.badging"; then echo "Refusing debuggable APK"; exit 1; fi
           grep '^native-code:' "$RUNNER_TEMP/release.badging" | grep -F "'arm64-v8a'" | grep -F "'armeabi-v7a'" | grep -F "'x86_64'"
           unzip -tq "$apk"
           if "$bt/apksigner" verify "$apk" > "$RUNNER_TEMP/release-sig-status" 2>&1; then echo "CI release must be unsigned"; exit 1; fi
           sha256sum "$apk"
       - name: Retain unsigned APK for owner-controlled signing
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rebuild/qa-2.0.3')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rebuild/qa-2.0.4')
         uses: actions/upload-artifact@v4
         with:
           name: neuroclass-android-release-unsigned-${{ github.sha }}

@@ -25,6 +25,41 @@ void main() {
       isFalse,
     );
   });
+  test(
+    'native assessment eligibility fails closed for explicit desktop modes',
+    () {
+      for (final mode in ['app_offline', 'wifi_offline', 'unknown']) {
+        expect(
+          nativeListEligible({
+            'proctored': false,
+            'requirements': {
+              'desktopMode': mode,
+              'camera': false,
+              'identity': false,
+              'fullscreen': false,
+            },
+          }),
+          isFalse,
+        );
+        expect(
+          nativeExamEligible({
+            'test': {
+              'security': {
+                'desktopMode': mode,
+                'requireCamera': false,
+                'requireIdentityVerification': false,
+                'requireFullscreen': false,
+                'liveProctoring': false,
+                'blockClipboard': false,
+                'tabSwitchDetection': false,
+              },
+            },
+          }),
+          isFalse,
+        );
+      }
+    },
+  );
   test('receipts bind saved revisions to the current attempt', () {
     final saved = {'q1': 3};
     expect(receiptRevisions({'revisions': saved}, 'a'), saved);
@@ -34,7 +69,12 @@ void main() {
       isNull,
     );
     expect(receiptRevisions({}, 'a'), isNull);
-    expect(receiptRevisions({'revisions': {'q1': -1}}, 'a'), isNull);
+    expect(
+      receiptRevisions({
+        'revisions': {'q1': -1},
+      }, 'a'),
+      isNull,
+    );
   });
   test('unknown or monitored assessment policies are never eligible for native execution', () {
     expect(

@@ -131,6 +131,17 @@ Future<void> phoneTab(WidgetTester t, String label) async {
 }
 
 void main() {
+  testWidgets("home screen opens the installed release note", (t) async {
+    await mount(t, FakeHome(), teacher: true, size: const Size(360, 800));
+    expect(find.text("What's new"), findsOneWidget);
+    await t.tap(find.text("What's new"));
+    await t.pumpAndSettle();
+    expect(find.text("What's new in NeuroClass 2.0.4"), findsOneWidget);
+    await t.tap(find.text('Close'));
+    await t.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(t.takeException(), isNull);
+  });
   test('style tokens and released-only grade projection', () {
     expect(
       neuroTheme(Brightness.light).scaffoldBackgroundColor,

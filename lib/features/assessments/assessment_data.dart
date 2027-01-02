@@ -35,7 +35,9 @@ const codeLanguages = [
 ];
 bool nativeListEligible(ExamMap test) {
   final req = obj(test['requirements']);
-  return req['browserOnly'] != true &&
+  return (req['desktopMode'] == null || req['desktopMode'] == 'online') &&
+      (test['desktopMode'] == null || test['desktopMode'] == 'online') &&
+      req['browserOnly'] != true &&
       test['proctored'] == false &&
       req['camera'] == false &&
       req['identity'] == false &&
@@ -50,6 +52,9 @@ bool nativeExamEligible(ExamMap state) {
     return false; // No cross-device navigation cursor on this API.
   }
   final security = obj(test['security']);
+  if (security['desktopMode'] != null && security['desktopMode'] != 'online') {
+    return false;
+  }
   // Missing policies are not permission to silently skip them on a native device.
   return [
     'requireCamera',
